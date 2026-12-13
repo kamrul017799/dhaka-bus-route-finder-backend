@@ -1,0 +1,61 @@
+"""Tests for the route-finding algorithm (no database needed)."""
+from src.search.graph import Network, find_direct, find_fewest_transfers, find_routes, find_shortest_distance
+
+
+def make_network():
+    #  X: 1-2-3   Y: 3-4-5   Z: 5-6   Long: 1-6 (10 km)   OneWay: 7-8 only
+    return Network.from_buses([
+        {"id": 1, "name": "X", "route_label": "", "stops": [(1, 1.0), (2, 1.0), (3, None)]},
+        {"id": 2, "name": "Y", "route_label": "", "stops": [(3, 1.0), (4, 1.0), (5, None)]},
+        {"id": 3, "name": "Z", "route_label": "", "stops": [(5, 1.0), (6, None)]},
+        {"id": 4, "name": "Long", "route_label": "", "stops": [(1, 10.0), (6, None)]},
+        {"id": 5, "name": "OneWay", "route_label": "", "is_bidirectional": False, "stops": [(7, 1.0), (8, None)]},
+    ])
+
+
+def bus_names(journey):
+    return [ride.line.bus_name for ride in journey.rides]
+
+
+def test_direct_bus_found():
+    journeys = find_direct(make_network(), 1, 3)
+    assert [bus_names(j) for j in journeys] == [["X"]]
+    assert journeys[0].distance_km == 2.0
+
+
+def test_direct_works_in_the_other_direction():
+    assert [bus_names(j) for j in find_direct(make_network(), 3, 1)] == [["X"]]
+
+
+def test_one_way_bus_only_goes_one_way():
+    net = make_network()
+    assert len(find_routes(net, 7, 8)) == 1
+    assert find_routes(net, 8, 7) == []
+
+
+def test_bfs_uses_fewest_buses():
+    journeys = find_fewest_transfers(make_network(), 2, 6)
+    assert all(j.transfers == 1 for j in journeys)  # X back to 1, then Long
+
+
+def test_dijkstra_finds_shortest_distance():
+    journey = find_shortest_distance(make_network(), 2, 6)
+    assert bus_names(journey) == ["X", "Y", "Z"]
+    assert journey.distance_km == 4.0
+
+
+def test_routes_ranked_by_changes_then_distance():
+    routes = find_routes(make_network(), 1, 6)
+    assert bus_names(routes[0]) == ["Long"]  # no change comes first
+    assert bus_names(routes[1]) == ["X", "Y", "Z"]
+
+
+def test_same_stop_and_unreachable_stop_give_no_routes():
+    net = make_network()
+    assert find_routes(net, 1, 1) == []
+    assert find_routes(net, 1, 7) == []
+
+
+def test_never_more_than_two_changes():
+    for journey in find_routes(make_network(), 2, 6):
+        assert journey.transfers <= 2

@@ -1,4 +1,6 @@
 """Business logic for bus stops."""
+import difflib
+
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -14,6 +16,21 @@ def list_stops(db: Session, q: str | None = None, limit: int = 100) -> list[Stop
         pattern = f"%{q.strip()}%"
         query = query.where(Stop.name_en.ilike(pattern) | Stop.name_bn.ilike(pattern))
     return list(db.scalars(query))
+
+
+def autocomplete(db: Session, q: str, limit: int = 8) -> list[Stop]:
+    """Suggestions while typing: names that start with / contain the text first,
+    then close spellings (so "farmget" still finds Farmgate)."""
+    text = q.strip().lower()
+    stops = list(db.scalars(select(Stop).order_by(Stop.name_en)))
+    starts = [s for s in stops if s.name_en.lower().startswith(text) or (s.name_bn or "").startswith(q.strip())]
+    contains = [s for s in stops if s not in starts and (text in s.name_en.lower() or q.strip() in (s.name_bn or ""))]
+    results = starts + contains
+    if len(results) < limit:
+        by_name = {s.name_en.lower(): s for s in stops if s not in results}
+        close = difflib.get_close_matches(text, list(by_name), n=limit, cutoff=0.6)
+        results += [by_name[name] for name in close]
+    return results[:limit]
 
 
 def get_stop_or_404(db: Session, stop_id: int) -> Stop:

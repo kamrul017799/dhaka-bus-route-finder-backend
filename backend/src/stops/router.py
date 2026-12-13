@@ -19,6 +19,17 @@ def list_stops(
     return service.list_stops(db, q, limit)
 
 
+@router.get("/search", response_model=list[StopOut])
+def autocomplete(
+    q: str = Query(min_length=2, description="At least 2 letters, English or Bangla; small typos are OK"),
+    limit: int = Query(default=8, ge=1, le=20),
+    db: Session = Depends(get_db),
+):
+    """Stop suggestions for the search box. Public."""
+    return service.autocomplete(db, q, limit)
+
+
+# Must stay BELOW /search, otherwise "search" would be read as a stop id
 @router.get("/{stop_id}", response_model=StopOut)
 def get_stop(stop_id: int, db: Session = Depends(get_db)):
     """Get one stop. Public."""
